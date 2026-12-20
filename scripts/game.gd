@@ -1,0 +1,360 @@
+extends Node3D
+
+const Rules = preload("res://scripts/rules.gd")
+var rules = Rules.new()
+var player: CharacterBody3D
+var camera: Camera3D
+var teacher: Node3D
+var hud: Label
+var hint: Label
+var exam_panel: PanelContainer
+var question_label: Label
+var answer: LineEdit
+var menu: Control
+var end_panel: PanelContainer
+var end_label: Label
+var playing := false
+var teacher_clock := 0.0
+var move_speed := 4.5
+var sound_player: AudioStreamPlayer
+var music_level := 0.5
+
+func _ready() -> void:
+ if "--smoke-test" in OS.get_cmdline_user_args():
+  print("GALAKTIKA_SMOKE_OK")
+  get_tree().quit(0)
+  return
+ _build_world()
+ _build_ui()
+ _make_sound()
+ _show_menu()
+
+func _make_material(color: Color) -> StandardMaterial3D:
+ var mat := StandardMaterial3D.new()
+ mat.albedo_color = color
+ mat.roughness = 0.9
+ return mat
+
+func _box(pos: Vector3, size: Vector3, color: Color, collision := false) -> MeshInstance3D:
+ var mesh := MeshInstance3D.new()
+ var shape := BoxMesh.new()
+ shape.size = size
+ mesh.mesh = shape
+ mesh.material_override = _make_material(color)
+ mesh.position = pos
+ add_child(mesh)
+ if collision:
+  var body := StaticBody3D.new()
+  var col := CollisionShape3D.new()
+  var box := BoxShape3D.new()
+  box.size = size
+  col.shape = box
+  body.position = pos
+  body.add_child(col)
+  add_child(body)
+ return mesh
+
+func _build_world() -> void:
+ var env := WorldEnvironment.new()
+ var environment := Environment.new()
+ environment.background_mode = Environment.BG_COLOR
+ environment.background_color = Color("a9bac6")
+ environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+ environment.ambient_light_color = Color("d6e1eb")
+ environment.ambient_light_energy = 0.8
+ env.environment = environment
+ add_child(env)
+ var light := DirectionalLight3D.new()
+ light.rotation_degrees = Vector3(-58, 25, 0)
+ light.light_energy = 0.7
+ light.shadow_enabled = false
+ add_child(light)
+ _box(Vector3(4,-0.2,0),Vector3(32,0.4,12),Color("777f80"),true)
+ _box(Vector3(4,3.2,0),Vector3(32,0.2,12),Color("dddcd4"))
+ _box(Vector3(4,1.6,-6),Vector3(32,3.2,0.2),Color("aeb4aa"),true)
+ _box(Vector3(4,1.6,6),Vector3(32,3.2,0.2),Color("c3c0b1"),true)
+ _box(Vector3(-12,1.6,0),Vector3(0.2,3.2,12),Color("d1cabb"),true)
+ _box(Vector3(20,1.6,0),Vector3(0.2,3.2,12),Color("d1cabb"),true)
+ # Distinct classroom, corridor and stairwell zones share an open passage.
+ _box(Vector3(-11.85,1.9,-1),Vector3(0.1,1.4,5),Color("244f44"))
+ for x in [-8.0,-5.0,-2.0,1.0]:
+  for z in [-2.5,1.0,4.0]:
+   _box(Vector3(x,0.75,z),Vector3(1.5,0.12,0.8),Color("9b7957"),true)
+   _box(Vector3(x,0.36,z),Vector3(0.10,0.72,0.10),Color("4d4d4d"))
+ for x in [7.0,10.0,13.0,16.0]:
+  _box(Vector3(x,1.8,-5.85),Vector3(1.8,1.4,0.08),Color("a5d1dd"))
+ for i in range(5):
+  _box(Vector3(17+i*0.5,0.1+i*0.12,3.5),Vector3(0.5,0.2+i*0.24,3.0),Color("777d80"),true)
+ player = CharacterBody3D.new()
+ player.position = Vector3(2,0.1,-4)
+ var collider := CollisionShape3D.new()
+ var capsule := CapsuleShape3D.new()
+ capsule.radius = 0.3
+ capsule.height = 1.7
+ collider.shape = capsule
+ collider.position.y = 0.9
+ player.add_child(collider)
+ camera = Camera3D.new()
+ camera.position.y = 1.6
+ player.add_child(camera)
+ add_child(player)
+ teacher = Node3D.new()
+ var torso := MeshInstance3D.new()
+ var torso_mesh := CapsuleMesh.new()
+ torso_mesh.radius = 0.3
+ torso_mesh.height = 1.6
+ torso.mesh = torso_mesh
+ torso.material_override = _make_material(Color("41556c"))
+ torso.position.y = 0.9
+ teacher.add_child(torso)
+ var head := MeshInstance3D.new()
+ var head_mesh := SphereMesh.new()
+ head_mesh.radius = 0.22
+ head_mesh.height = 0.44
+ head.mesh = head_mesh
+ head.position.y = 1.85
+ head.material_override = _make_material(Color("d9b395"))
+ teacher.add_child(head)
+ add_child(teacher)
+
+func _label(text: String, font_size := 20) -> Label:
+ var l := Label.new()
+ l.text = text
+ l.add_theme_font_size_override("font_size",font_size)
+ l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+ return l
+
+func _button(text: String, parent: Node, callback: Callable) -> Button:
+ var b := Button.new()
+ b.text = text
+ b.custom_minimum_size = Vector2(220,38)
+ b.pressed.connect(callback)
+ parent.add_child(b)
+ return b
+
+func _build_ui() -> void:
+ var layer := CanvasLayer.new()
+ add_child(layer)
+ hud = _label("",18)
+ hud.position = Vector2(16,12)
+ hud.size = Vector2(1220,80)
+ layer.add_child(hud)
+ hint = _label("",19)
+ hint.position = Vector2(16,630)
+ hint.size = Vector2(1230,80)
+ layer.add_child(hint)
+ menu = Control.new()
+ menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ layer.add_child(menu)
+ var shade := ColorRect.new()
+ shade.color = Color(0.03,0.06,0.10,0.94)
+ shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ menu.add_child(shade)
+ var column := VBoxContainer.new()
+ column.position = Vector2(80,45)
+ column.size = Vector2(1100,620)
+ menu.add_child(column)
+ column.add_child(_label("ГАЛАКТИКА: ПРОБНИК",36))
+ column.add_child(_label("Вымышленная школа. Пять пробников по алгебре, шесть задач в каждом.",21))
+ column.add_child(_label("WASD — движение; мышь — обзор; E — задания; 1 — шпаргалка; 2 — телефон; 3 — сосед; 4 — сигнал; 5 — попроситься выйти. Esc — меню.",18))
+ column.add_child(_label("Телефон: только вне класса после разрешения. Сосед: сначала сигнал. Риск выше, когда учитель смотрит на вас. При подозрении 70 — штраф. Прогресс сохраняется между пробниками.",18))
+ _button("Новая кампания",column,_new_game)
+ _button("Продолжить сохранение",column,_continue_game)
+ _button("Вернуться в игру",column,_resume)
+ var volume := HSlider.new()
+ volume.min_value = 0
+ volume.max_value = 1
+ volume.step = 0.05
+ volume.value = 0.5
+ volume.custom_minimum_size = Vector2(300,30)
+ column.add_child(_label("Громкость звуков",16))
+ column.add_child(volume)
+ volume.value_changed.connect(func(v): music_level = v)
+ _button("Разрешение 1280 × 720",column,func(): DisplayServer.window_set_size(Vector2i(1280,720)))
+ _button("Разрешение 960 × 540",column,func(): DisplayServer.window_set_size(Vector2i(960,540)))
+ _button("Выход",column,func(): get_tree().quit())
+ exam_panel = PanelContainer.new()
+ exam_panel.position = Vector2(220,120)
+ exam_panel.size = Vector2(820,450)
+ layer.add_child(exam_panel)
+ var exam_box := VBoxContainer.new()
+ exam_panel.add_child(exam_box)
+ question_label = _label("",24)
+ question_label.custom_minimum_size = Vector2(760,130)
+ exam_box.add_child(question_label)
+ answer = LineEdit.new()
+ answer.placeholder_text = "Введите целое число"
+ exam_box.add_child(answer)
+ answer.text_submitted.connect(func(_t): _answer_question())
+ _button("Ответить",exam_box,_answer_question)
+ _button("Пропустить",exam_box,func(): _submit(null))
+ _button("Закрыть задания",exam_box,_close_exam)
+ end_panel = PanelContainer.new()
+ end_panel.position = Vector2(200,150)
+ end_panel.size = Vector2(880,400)
+ layer.add_child(end_panel)
+ var end_box := VBoxContainer.new()
+ end_panel.add_child(end_box)
+ end_label = _label("",25)
+ end_label.custom_minimum_size = Vector2(800,200)
+ end_box.add_child(end_label)
+ _button("Продолжить",end_box,_after_result)
+ exam_panel.hide()
+ end_panel.hide()
+
+func _make_sound() -> void:
+ sound_player = AudioStreamPlayer.new()
+ add_child(sound_player)
+ var wave := AudioStreamWAV.new()
+ wave.format = AudioStreamWAV.FORMAT_16_BITS
+ wave.mix_rate = 22050
+ var data := PackedByteArray()
+ data.resize(2205 * 2)
+ for i in range(2205):
+  var value := int(sin(TAU * 660.0 * i / 22050.0) * 8000.0 * (1.0-float(i)/2205.0))
+  data.encode_s16(i*2,value)
+ wave.data = data
+ sound_player.stream = wave
+
+func _beep() -> void:
+ sound_player.volume_db = linear_to_db(maxf(0.001,music_level))
+ sound_player.play()
+
+func _show_menu() -> void:
+ menu.show()
+ Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _new_game() -> void:
+ rules.total_correct = 0
+ rules.completed = false
+ rules.begin(0)
+ _start_exam()
+
+func _continue_game() -> void:
+ if not rules.load_progress("user://progress.json"):
+  hint.text = "Сохранение не найдено или повреждено."
+  return
+ if rules.completed:
+  end_label.text = rules.ending()
+  end_panel.show()
+  menu.hide()
+  return
+ rules.begin(rules.exam)
+ _start_exam()
+
+func _start_exam() -> void:
+ playing = true
+ player.position = Vector3(2,0.1,-4)
+ menu.hide()
+ end_panel.hide()
+ exam_panel.hide()
+ Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+ hint.text = "Подойдите к парте в классе и нажмите E."
+
+func _resume() -> void:
+ if playing:
+  menu.hide()
+  Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _zone() -> String:
+ if player.position.x < 4: return "class"
+ if player.position.x < 14: return "corridor"
+ return "stairs"
+
+func _teacher_sees() -> bool:
+ if _zone() != "class" or rules.distraction > 0: return false
+ var diff := player.global_position - teacher.global_position
+ if diff.length() > 8.0: return false
+ var facing := -teacher.global_transform.basis.z
+ return facing.normalized().dot(diff.normalized()) > 0.25
+
+func _physics_process(delta: float) -> void:
+ if not playing or menu.visible or end_panel.visible: return
+ rules.tick(delta)
+ teacher_clock += delta
+ teacher.position = Vector3(-6.0 + sin(teacher_clock*0.35)*4.0,0,-4.7)
+ teacher.rotation.y = PI + sin(teacher_clock*0.6)*1.2
+ var dir := Vector3.ZERO
+ if not exam_panel.visible and Input.is_key_pressed(KEY_W): dir.z -= 1
+ if not exam_panel.visible and Input.is_key_pressed(KEY_S): dir.z += 1
+ if not exam_panel.visible and Input.is_key_pressed(KEY_A): dir.x -= 1
+ if not exam_panel.visible and Input.is_key_pressed(KEY_D): dir.x += 1
+ dir = (player.basis * dir.normalized())
+ player.velocity.x = dir.x * move_speed
+ player.velocity.z = dir.z * move_speed
+ player.velocity.y = -8.0
+ player.move_and_slide()
+ var zone_name: String = {"class":"класс","corridor":"коридор","stairs":"лестница"}[_zone()]
+ hud.text = "Пробник %d/5 | Задание %d/6 | Время %d:%02d | Подозрение %d%% | %s | Учитель: %s" % [rules.exam+1,mini(rules.question+1,6),int(rules.time_left)/60,int(rules.time_left)%60,int(rules.suspicion),zone_name,"смотрит" if _teacher_sees() else "не смотрит"]
+ if rules.time_left <= 0:
+  _finish()
+
+func _unhandled_input(event: InputEvent) -> void:
+ if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+  if exam_panel.visible:
+   _close_exam()
+  elif not end_panel.visible:
+   if menu.visible: _resume()
+   else: _show_menu()
+  get_viewport().set_input_as_handled()
+  return
+ if not playing or menu.visible or exam_panel.visible or end_panel.visible: return
+ if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+  player.rotate_y(-event.relative.x*0.002)
+  camera.rotation.x = clampf(camera.rotation.x-event.relative.y*0.002,-1.3,1.3)
+ if event is InputEventKey and event.pressed and not event.echo:
+  if event.keycode == KEY_E:
+   if _zone() == "class": _open_exam()
+   else: hint.text = "Задания доступны в классе. Вернитесь за парту."
+  var methods := {KEY_1:"paper",KEY_2:"phone",KEY_3:"neighbor",KEY_4:"signal",KEY_5:"exit"}
+  if methods.has(event.keycode):
+   hint.text = rules.cheat(methods[event.keycode],_zone(),_teacher_sees())
+   _beep()
+
+func _open_exam() -> void:
+ if rules.question >= 6: return
+ exam_panel.show()
+ Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+ _refresh_question()
+
+func _refresh_question() -> void:
+ var q: Dictionary = rules.current()
+ question_label.text = "Задание %d из 6\n\n%s" % [rules.question+1,q.prompt]
+ answer.text = ""
+ answer.grab_focus()
+
+func _answer_question() -> void:
+ if not answer.text.strip_edges().is_valid_int():
+  question_label.text = "Введите целое число.\n\n" + rules.current().prompt
+  return
+ _submit(int(answer.text.strip_edges()))
+
+func _submit(value: Variant) -> void:
+ var done: bool = rules.submit(value)
+ _beep()
+ if done:
+  _finish()
+ else:
+  _refresh_question()
+
+func _close_exam() -> void:
+ exam_panel.hide()
+ Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _finish() -> void:
+ playing = false
+ exam_panel.hide()
+ var score: int = rules.score()
+ var result: String = rules.finish_exam()
+ rules.save_progress("user://progress.json")
+ end_label.text = "Результат: %d из 6.\nПопаданий: %d; подсказок: %d.\n%s" % [score,rules.caught,rules.hints_used,result]
+ end_panel.show()
+ Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _after_result() -> void:
+ end_panel.hide()
+ if rules.completed:
+  _show_menu()
+ else:
+  rules.begin(rules.exam)
+  _start_exam()

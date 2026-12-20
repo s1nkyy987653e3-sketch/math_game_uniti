@@ -1,17 +1,20 @@
-name: Godot environment probe
+name: Godot game build and tests
 
 on:
   push:
     branches:
       - arena/c3c19865-math-game-uniti
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
       - name: Download and verify official Godot files
         shell: bash
         run: |
@@ -36,39 +39,65 @@ jobs:
           cp -a godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.8.stable/"
           test -f "$HOME/.local/share/godot/export_templates/4.8.stable/windows_release_x86_64.exe"
           test -f "$HOME/.local/share/godot/export_templates/4.8.stable/windows_debug_x86_64.exe"
-      - name: Import and export a temporary project
+      - name: Headless import of game
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/probe-project" "$RUNNER_TEMP/probe-export"
-          cd "$RUNNER_TEMP/probe-project"
-          cat > project.godot <<'EOF'
-          config_version=5
-          [application]
-          config/name="Godot export probe"
-          run/main_scene="res://main.tscn"
-          [rendering]
-          renderer/rendering_method="gl_compatibility"
-          EOF
-          cat > main.tscn <<'EOF'
-          [gd_scene format=3]
-
-          [node name="Probe" type="Node"]
-          EOF
-          cat > export_presets.cfg <<'EOF'
-          [preset.0]
-          name="Windows Desktop"
-          platform="Windows Desktop"
-          runnable=true
-          export_filter="all_resources"
-          include_filter=""
-          exclude_filter=""
-          export_path=""
-
-          [preset.0.options]
-          binary_format/architecture="x86_64"
-          EOF
-          "$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64" --headless --path "$PWD" --editor --import
-          "$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64" --headless --path "$PWD" --export-release "Windows Desktop" "$RUNNER_TEMP/probe-export/probe.exe"
-          test -s "$RUNNER_TEMP/probe-export/probe.exe"
-          ls -lh "$RUNNER_TEMP/probe-export/"
+          "$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64" --headless --path "$GITHUB_WORKSPACE" --editor --import
+      - name: Run game logic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64"
+          if "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/test_game.gd > "$RUNNER_TEMP/tests.log" 2>&1; then
+            cat "$RUNNER_TEMP/tests.log"
+          else
+            cat "$RUNNER_TEMP/tests.log"
+            while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/tests.log"
+            exit 1
+          fi
+      - name: Headless start of main scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64"
+          "$godot" --headless --path "$GITHUB_WORKSPACE" --quit-after 120 2>&1 | tee "$RUNNER_TEMP/main.log"
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/main.log"; then
+            while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/main.log"
+            exit 1
+          fi
+      - name: Windows export and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/package"
+          "$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64" --headless --path "$GITHUB_WORKSPACE" --export-release "Windows Desktop" "$RUNNER_TEMP/package/Galaktika.exe"
+          test -s "$RUNNER_TEMP/package/Galaktika.exe"
+          cp README.md ATTRIBUTION.md "$RUNNER_TEMP/package/"
+          cd "$RUNNER_TEMP/package"
+          zip -r "$RUNNER_TEMP/Galaktika-windows-x86_64.zip" .
+          sha256sum "$RUNNER_TEMP/Galaktika-windows-x86_64.zip"
+          wc -c "$RUNNER_TEMP/Galaktika-windows-x86_64.zip"
+      - name: Upload diagnostic Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: galaktika-windows-probe
+          path: ${{ runner.temp }}/Galaktika-windows-x86_64.zip
+          if-no-files-found: error
+          retention-days: 7
+  windows-smoke:
+    needs: probe
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: galaktika-windows-probe
+      - name: Launch exported game in smoke mode
+        shell: pwsh
+        run: |
+          Expand-Archive Galaktika-windows-x86_64.zip -DestinationPath game
+          $p = Start-Process -FilePath "$PWD/game/Galaktika.exe" -ArgumentList '--headless','--','--smoke-test' -PassThru
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'Smoke test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Smoke test exited with code $($p.ExitCode)" }
+          Write-Output 'Windows smoke test: exit code 0'
