@@ -16,6 +16,7 @@ var end_label: Label
 var playing := false
 var teacher_clock := 0.0
 var move_speed := 4.5
+var mouse_sensitivity := 0.002
 var sound_player: AudioStreamPlayer
 var music_level := 0.5
 var sound_bank := {}
@@ -86,6 +87,36 @@ func _build_world() -> void:
   for z in [-2.5,1.0,4.0]:
    _box(Vector3(x,0.75,z),Vector3(1.5,0.12,0.8),Color("9b7957"),true)
    _box(Vector3(x,0.36,z),Vector3(0.10,0.72,0.10),Color("4d4d4d"))
+ # Colour bands and signs distinguish the open-plan school zones.
+ _box(Vector3(8.5,0.015,0),Vector3(9,0.03,11.5),Color("92918a"))
+ _box(Vector3(17.0,0.02,0),Vector3(5.6,0.04,11.5),Color("6f777b"))
+ for sign in [["КЛАСС",Vector3(-4,2.8,-5.7)],["КОРИДОР",Vector3(9,2.8,-5.7)],["ЛЕСТНИЦА",Vector3(17,2.8,-5.7)]]:
+  var label := Label3D.new()
+  label.text = sign[0]
+  label.font_size = 48
+  label.pixel_size = 0.01
+  label.position = sign[1]
+  add_child(label)
+ # The neighbour is seated beside a desk; their help requires a signal.
+ var student := Node3D.new()
+ student.position = Vector3(-1.0,0,1.0)
+ var student_body := MeshInstance3D.new()
+ var student_mesh := CapsuleMesh.new()
+ student_mesh.radius = 0.25
+ student_mesh.height = 1.1
+ student_body.mesh = student_mesh
+ student_body.material_override = _make_material(Color("685a70"))
+ student_body.position.y = 0.85
+ student.add_child(student_body)
+ var student_head := MeshInstance3D.new()
+ var student_head_mesh := SphereMesh.new()
+ student_head_mesh.radius = 0.2
+ student_head_mesh.height = 0.4
+ student_head.mesh = student_head_mesh
+ student_head.material_override = _make_material(Color("cba789"))
+ student_head.position.y = 1.55
+ student.add_child(student_head)
+ add_child(student)
  for x in [7.0,10.0,13.0,16.0]:
   _box(Vector3(x,1.8,-5.85),Vector3(1.8,1.4,0.08),Color("a5d1dd"))
  for i in range(5):
@@ -120,6 +151,14 @@ func _build_world() -> void:
  head.position.y = 1.85
  head.material_override = _make_material(Color("d9b395"))
  teacher.add_child(head)
+ var nose := MeshInstance3D.new()
+ var nose_mesh := SphereMesh.new()
+ nose_mesh.radius = 0.07
+ nose_mesh.height = 0.14
+ nose.mesh = nose_mesh
+ nose.material_override = _make_material(Color("815d4e"))
+ nose.position = Vector3(0,1.85,-0.21)
+ teacher.add_child(nose)
  add_child(teacher)
 
 func _label(text: String, font_size := 20) -> Label:
@@ -178,6 +217,15 @@ func _build_ui() -> void:
   music_level = v
   if ambient_player != null: ambient_player.volume_db = linear_to_db(maxf(0.001,v)) - 24.0
  )
+ column.add_child(_label("Чувствительность мыши",16))
+ var sensitivity := HSlider.new()
+ sensitivity.min_value = 0.0005
+ sensitivity.max_value = 0.006
+ sensitivity.step = 0.0005
+ sensitivity.value = mouse_sensitivity
+ sensitivity.custom_minimum_size = Vector2(300,30)
+ sensitivity.value_changed.connect(func(v): mouse_sensitivity = v)
+ column.add_child(sensitivity)
  _button("Графика: низкая (без теней)",column,func(): school_light.shadow_enabled = false)
  _button("Графика: тени включены",column,func(): school_light.shadow_enabled = true)
  _button("Разрешение 1280 × 720",column,func(): DisplayServer.window_set_size(Vector2i(1280,720)))
@@ -344,8 +392,8 @@ func _unhandled_input(event: InputEvent) -> void:
   return
  if not playing or menu.visible or exam_panel.visible or end_panel.visible: return
  if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-  player.rotate_y(-event.relative.x*0.002)
-  camera.rotation.x = clampf(camera.rotation.x-event.relative.y*0.002,-1.3,1.3)
+  player.rotate_y(-event.relative.x*mouse_sensitivity)
+  camera.rotation.x = clampf(camera.rotation.x-event.relative.y*mouse_sensitivity,-1.3,1.3)
  if event is InputEventKey and event.pressed and not event.echo:
   if event.keycode == KEY_E:
    if _zone() == "class": _open_exam()
