@@ -16,7 +16,7 @@ jobs:
           name: blender-roundtrip-diagnostics
           path: diagnostics
           github-token: ${{ github.token }}
-          run-id: 50659694767
+          run-id: 50660003331
       - name: Summarize saved diagnostic files
         shell: bash
         run: |
@@ -46,7 +46,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          gh run view 50659694767 --log > run.log
+          gh run view 50660003331 --log > run.log
           python3 - <<'PY'
           from pathlib import Path
           for line in Path('run.log').read_text(errors='replace').splitlines():
