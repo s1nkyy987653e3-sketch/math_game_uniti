@@ -24,6 +24,8 @@ jobs:
           python3 - <<'PY'
           import json,pathlib
           root=pathlib.Path('diagnostics'); body=root/'base_body_anim'
+          for p in root.rglob('*'):
+           if p.is_file(): print(f'::notice::SAVED FILE {p} bytes={p.stat().st_size}')
           for f in ('original-check.log','dequantize-check.log','dequantize-compare.log','blender.log','validator.log','status.txt','preservation.log','godot-import.log','godot-load.log'):
            p=body/f
            if p.exists():
