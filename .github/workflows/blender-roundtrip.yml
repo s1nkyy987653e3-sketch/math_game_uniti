@@ -1,0 +1,71 @@
+name: Isolated Blender round-trip probe
+on:
+  push:
+    branches: [arena/c3c19865-math-game-uniti]
+    paths:
+      - .github/workflows/blender-roundtrip.yml
+      - probes/blender-roundtrip/**
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.3'
+      - name: Install Ubuntu Blender and pinned validation tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/blender-roundtrip"; mkdir -p "$work/logs"
+          sudo apt-get update > "$work/logs/apt-update.log" 2>&1
+          apt-cache policy blender | tee "$work/logs/blender-policy.log"
+          ver=$(apt-cache policy blender | awk '/Candidate:/ {print $2}')
+          test -n "$ver" && test "$ver" != '(none)'
+          echo "Ubuntu apt blender=$ver" | tee "$work/logs/blender-package-version.txt"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "blender=$ver" > "$work/logs/apt-install.log" 2>&1
+          dpkg-query -W blender | tee "$work/logs/blender-installed-version.txt"
+          blender --version | tee "$work/logs/blender-version.txt"
+          echo "::notice::$(dpkg-query -W blender)"
+          npm install --prefix "$RUNNER_TEMP/roundtrip-tools" --no-save --no-package-lock @gltf-transform/cli@4.5.1 gltf-validator@2.0.0-dev.3.10 > "$work/logs/npm-install.log" 2>&1
+          "$RUNNER_TEMP/roundtrip-tools/node_modules/.bin/gltf-transform" --version | tee "$work/logs/gltf-transform-version.txt"
+          VALIDATOR_PATH="$RUNNER_TEMP/roundtrip-tools/node_modules/gltf-validator" node -e 'console.log(require(process.env.VALIDATOR_PATH).version())' | tee "$work/logs/validator-version.txt"
+      - name: Install official Godot 4.8
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/blender-roundtrip"
+          curl --fail --location --show-error --output "$work/godot.zip" https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $work/godot.zip" | sha256sum -c | tee "$work/logs/godot-hash.txt"
+          unzip -q "$work/godot.zip" -d "$work/godot"
+          chmod +x "$work/godot/Godot_v4.8-stable_linux.x86_64"
+          "$work/godot/Godot_v4.8-stable_linux.x86_64" --headless --version | tee "$work/logs/godot-version.txt"
+      - name: Test body first, stop on failure
+        shell: bash
+        run: |
+          bash probes/blender-roundtrip/run-one.sh base_body_anim bdbdab04eb85903e46c56ff56c7a1ea0cbe9c78b 0eb271d4adea12b7f6bb1d4d8f7398db702f9449479be559ab9f019b5ab30b0f 62ba50e776d53d69e20fc63efd30a6b77b9002f379dc73ab7686b3a5b9f2b8c1
+      - name: Test remaining files only after body success
+        shell: bash
+        run: |
+          set -euo pipefail
+          while read -r name blob source converted; do
+            bash probes/blender-roundtrip/run-one.sh "$name" "$blob" "$source" "$converted"
+          done <<'ASSETS'
+          hair_long01 3a898bb098bd81ff45b24422890a47320a5d922d d340fff458f920dd16dcc80493a1a33207b00c6bbfb08c4c53aba54704a78818 12559463a15dfce017e86a0ae4d0b036624ae71306d51043d4e3abf5692a9d28
+          clothing_jacket 6f1d075b1c041a67e15af98395769e0c5fa915b9 22c489abb90fa3af3381948a91016ae2fa5dc5ab1c1152721527ac74c70e9dbd b1c4517db51bd4c3f8049350cf84e33e4e919b8e448ef7dc95c97f6302fb4911
+          clothing_skirt 66dfcda7c74f9e9e5ea910376815a92ce73981e7 b0c9e31793fc2f0dedd9b1bfb60489711d7bf0c8c72405e949911afd836de6a2 822b35685fbaa341d0d0e68cc6dc15e15807b993e277462c670ba54ef6835d43
+          clothing_bra 54a6a68818b1e73866ae8618547f35b59a49d6c8 ba3a9dc37b7e72de933fd090ca1cada0d9cceace402d52d5501f3fcf1fc2cf4d 7845b6205c29d2e533214f4e0ddb76b48892c379b99af5c7ab9927f478641dd4
+          clothing_panties c91323a436eb3cf9d570a700f4b3367f38df2b60 b860bd0c67694511156a9d3fc8641fb637da5d2327d5a706de0ab6151dddd3eb fe6cbc17749f67055fc6d74952cee2cac8f91ebb2480a6801943a3cc7acad6ff
+          clothing_shoes aab06a01a235242c7e8aac4fda83278c6e0b42f4 ea483876a6de5d51bf9fef16e1fd1e8957573398eab3321870d93af8c7dbc9a2 dc794962a14cb2ac3daed0c26ee946c460119ba1350b90a3e62090bb7431ed10
+          ASSETS
+      - name: Save complete diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-roundtrip-diagnostics
+          path: ${{ runner.temp }}/blender-roundtrip/logs/
+          if-no-files-found: warn
+          retention-days: 7
