@@ -28,6 +28,9 @@ jobs:
            if p.exists():
             content=p.read_text(errors='replace').splitlines()
             print('::notice::'+name+' last lines: '+ ' | '.join(content[-8:])[-3500:].replace('%','%25'))
+          p=body/'before-glb.json'
+          if p.exists():
+           g=json.loads(p.read_text()); print(f"::notice::GLB before meshes={g['meshes']} primitives={g['primitives']} position_vertices={g['position_accessor_vertex_count']} materials={len(g['materials'])} skins={len(g['skin_joint_names'])} joints={[len(s) for s in g['skin_joint_names']]} animations={len(g['animations'])} morph_target_counts={[m['primitive_target_counts'] for m in g['morphs']]}")
           p=body/'blender-report.json'
           if p.exists():
            b=json.loads(p.read_text()); print('::notice::Blender report completed='+str(b.get('completed'))+' error='+str(b.get('error')))
