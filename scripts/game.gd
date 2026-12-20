@@ -1,6 +1,12 @@
 extends Node3D
 
 const Rules = preload("res://scripts/rules.gd")
+const Cosmetics = preload("res://scripts/cosmetics.gd")
+const TeacherVisual = preload("res://scripts/teacher_visual.gd")
+var appearance = Cosmetics.new()
+var appearance_path := "user://appearance.json"
+var skin_selector: OptionButton
+var skin_status: Label
 var rules = Rules.new()
 var player: CharacterBody3D
 var camera: Camera3D
@@ -26,6 +32,7 @@ var school_light: DirectionalLight3D
 var footstep_time := 0.0
 
 func _ready() -> void:
+ appearance.load_choice(appearance_path)
  _build_world()
  _build_ui()
  _make_sound()
@@ -136,30 +143,8 @@ func _build_world() -> void:
  player.add_child(camera)
  add_child(player)
  teacher = Node3D.new()
- var torso := MeshInstance3D.new()
- var torso_mesh := CapsuleMesh.new()
- torso_mesh.radius = 0.3
- torso_mesh.height = 1.6
- torso.mesh = torso_mesh
- torso.material_override = _make_material(Color("41556c"))
- torso.position.y = 0.9
- teacher.add_child(torso)
- var head := MeshInstance3D.new()
- var head_mesh := SphereMesh.new()
- head_mesh.radius = 0.22
- head_mesh.height = 0.44
- head.mesh = head_mesh
- head.position.y = 1.85
- head.material_override = _make_material(Color("d9b395"))
- teacher.add_child(head)
- var nose := MeshInstance3D.new()
- var nose_mesh := SphereMesh.new()
- nose_mesh.radius = 0.07
- nose_mesh.height = 0.14
- nose.mesh = nose_mesh
- nose.material_override = _make_material(Color("815d4e"))
- nose.position = Vector3(0,1.85,-0.21)
- teacher.add_child(nose)
+ teacher.add_child(TeacherVisual.make())
+ appearance.apply(teacher.get_node("Appearance"))
  add_child(teacher)
 
 func _label(text: String, font_size := 20) -> Label:
@@ -195,10 +180,13 @@ func _build_ui() -> void:
  shade.color = Color(0.03,0.06,0.10,0.94)
  shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  menu.add_child(shade)
+ var scroll := ScrollContainer.new()
+ scroll.position = Vector2(60,30)
+ scroll.size = Vector2(1160,660)
+ menu.add_child(scroll)
  var column := VBoxContainer.new()
- column.position = Vector2(80,45)
- column.size = Vector2(1100,620)
- menu.add_child(column)
+ column.custom_minimum_size = Vector2(1100,0)
+ scroll.add_child(column)
  column.add_child(_label("ГАЛАКТИКА: ПРОБНИК",36))
  column.add_child(_label("Вымышленная школа. Пять пробников по алгебре, шесть задач в каждом.",21))
  column.add_child(_label("WASD — движение; мышь — обзор; E — задания; 1 — шпаргалка; 2 — телефон; 3 — сосед рядом; 4 — сигнал; 5 — попроситься выйти. Esc — меню.",18))
@@ -206,6 +194,17 @@ func _build_ui() -> void:
  _button("Новая кампания",column,_new_game)
  _button("Продолжить сохранение",column,_continue_game)
  _button("Вернуться в игру",column,_resume)
+ column.add_child(_label("Образ учительницы (только внешний вид)",16))
+ skin_selector = OptionButton.new()
+ skin_selector.name = "TeacherSkinSelector"
+ skin_selector.custom_minimum_size = Vector2(300,38)
+ skin_selector.add_item("Белый костюм",Cosmetics.WHITE)
+ skin_selector.add_item("Коралловый купальник",Cosmetics.SWIM)
+ skin_selector.select(appearance.selected)
+ column.add_child(skin_selector)
+ skin_status = _label("Выбор сохраняется между запусками.",15)
+ column.add_child(skin_status)
+ skin_selector.item_selected.connect(_select_skin)
  var volume := HSlider.new()
  volume.min_value = 0
  volume.max_value = 1
@@ -260,6 +259,15 @@ func _build_ui() -> void:
  _button("Продолжить",end_box,_after_result)
  exam_panel.hide()
  end_panel.hide()
+
+func _select_skin(index: int) -> void:
+ var chosen := skin_selector.get_item_id(index)
+ if appearance.save_choice(chosen,appearance_path):
+  appearance.apply(teacher.get_node("Appearance"))
+  skin_status.text = "Образ сохранён. На игровой процесс он не влияет."
+ else:
+  skin_selector.select(appearance.selected)
+  skin_status.text = "Не удалось сохранить образ; предыдущий образ остаётся активным."
 
 func _tone(frequency: float, duration: float, texture: String, looping := false) -> AudioStreamWAV:
  var wave := AudioStreamWAV.new()
