@@ -74,6 +74,7 @@ jobs:
           "$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64" --headless --path "$GITHUB_WORKSPACE" --export-release "Windows Desktop" "$RUNNER_TEMP/package/Galaktika.exe"
           test -s "$RUNNER_TEMP/package/Galaktika.exe"
           cp README.md ATTRIBUTION.md "$RUNNER_TEMP/package/"
+          cp -r licenses "$RUNNER_TEMP/package/"
           cd "$RUNNER_TEMP/package"
           zip -r "$RUNNER_TEMP/Galaktika-windows-x86_64.zip" .
           sha256sum "$RUNNER_TEMP/Galaktika-windows-x86_64.zip"
