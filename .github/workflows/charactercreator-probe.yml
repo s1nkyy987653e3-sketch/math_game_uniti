@@ -54,6 +54,7 @@ jobs:
       - name: Import and inspect candidate in Godot 4.8
         shell: bash
         run: |
+          set +e
           set -uo pipefail
           work="$RUNNER_TEMP/charactercreator-probe"
           godot="$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64"
@@ -63,7 +64,8 @@ jobs:
           "$godot" --headless --path "$work" --script res://inspect.gd 2>&1 | tee "$RUNNER_TEMP/charactercreator-inspect.log"
           inspect_rc=${PIPESTATUS[0]}
           echo "Inspector exit code: $inspect_rc"
-          while IFS= read -r line; do echo "::notice::$line"; done < <(grep -E '^PROBE|^ERROR: glTF: Can.t import' "$RUNNER_TEMP/charactercreator-inspect.log" || true)
+          echo "::notice::Editor import exit code: $import_rc; inspector exit code: $inspect_rc"
+          while IFS= read -r line; do echo "::notice::$line"; done < <(grep -E '^PROBE|^SCRIPT ERROR|^ERROR:|^   at:' "$RUNNER_TEMP/charactercreator-inspect.log" | head -80 || true)
           if grep -qE 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/charactercreator-import.log"; then
             echo '::error::Godot editor reported import errors; see notices and run logs.'
             exit 1
