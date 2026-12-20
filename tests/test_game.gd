@@ -34,6 +34,9 @@ func test_questions() -> void:
    var q: Dictionary = questions[i]
    var expected: int = independently_calculated[exam][i]
    check(q.answer == expected,"independent key %d:%d" % [exam,i])
+   if q.kind == "system":
+    var y: int = q.a
+    check(expected + y == int(q.b / q.a) + q.a and expected - y == int(q.b / q.a) - q.a,"system substitution")
    check(q.explanation.contains(str(expected)),"explanation %d:%d" % [exam,i])
    check(not seen.has(q.prompt),"unique problem %d:%d" % [exam,i])
    seen[q.prompt] = true

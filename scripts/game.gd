@@ -5,6 +5,7 @@ var rules = Rules.new()
 var player: CharacterBody3D
 var camera: Camera3D
 var teacher: Node3D
+var student: Node3D
 var hud: Label
 var hint: Label
 var exam_panel: PanelContainer
@@ -98,7 +99,7 @@ func _build_world() -> void:
   label.position = sign[1]
   add_child(label)
  # The neighbour is seated beside a desk; their help requires a signal.
- var student := Node3D.new()
+ student = Node3D.new()
  student.position = Vector3(-1.0,0,1.0)
  var student_body := MeshInstance3D.new()
  var student_mesh := CapsuleMesh.new()
@@ -200,7 +201,7 @@ func _build_ui() -> void:
  menu.add_child(column)
  column.add_child(_label("ГАЛАКТИКА: ПРОБНИК",36))
  column.add_child(_label("Вымышленная школа. Пять пробников по алгебре, шесть задач в каждом.",21))
- column.add_child(_label("WASD — движение; мышь — обзор; E — задания; 1 — шпаргалка; 2 — телефон; 3 — сосед; 4 — сигнал; 5 — попроситься выйти. Esc — меню.",18))
+ column.add_child(_label("WASD — движение; мышь — обзор; E — задания; 1 — шпаргалка; 2 — телефон; 3 — сосед рядом; 4 — сигнал; 5 — попроситься выйти. Esc — меню.",18))
  column.add_child(_label("Телефон: только вне класса после разрешения. Сосед: сначала сигнал. Риск выше, когда учитель смотрит на вас. При подозрении 70 — штраф. Прогресс сохраняется между пробниками.",18))
  _button("Новая кампания",column,_new_game)
  _button("Продолжить сохранение",column,_continue_game)
@@ -400,8 +401,11 @@ func _unhandled_input(event: InputEvent) -> void:
    else: hint.text = "Задания доступны в классе. Вернитесь за парту."
   var methods := {KEY_1:"paper",KEY_2:"phone",KEY_3:"neighbor",KEY_4:"signal",KEY_5:"exit"}
   if methods.has(event.keycode):
-   hint.text = rules.cheat(methods[event.keycode],_zone(),_teacher_sees())
-   _beep(methods[event.keycode])
+   if event.keycode == KEY_3 and player.global_position.distance_to(student.global_position) > 2.5:
+    hint.text = "Для ответа соседа подойдите к нему ближе. Сначала передайте сигнал (4)."
+   else:
+    hint.text = rules.cheat(methods[event.keycode],_zone(),_teacher_sees())
+    _beep(methods[event.keycode])
 
 func _open_exam() -> void:
  if rules.question >= 6: return
