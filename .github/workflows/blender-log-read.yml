@@ -1,6 +1,8 @@
 name: Read existing Blender diagnostic artifact
 on:
-  workflow_dispatch:
+  push:
+    branches: [arena/c3c19865-math-game-uniti]
+    paths: [.github/workflows/blender-log-read.yml]
 permissions:
   actions: read
   contents: read
