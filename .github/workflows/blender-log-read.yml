@@ -10,46 +10,28 @@ jobs:
   read-artifact:
     runs-on: ubuntu-24.04
     steps:
-      - name: Retrieve existing diagnostic logs, without rerunning test
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: blender-roundtrip-diagnostics
           path: diagnostics
           github-token: ${{ github.token }}
           run-id: 50660003331
-      - name: Summarize saved diagnostic files
+      - name: Summarize recorded outcome
         shell: bash
         run: |
-          find diagnostics -type f -printf '%P\n'
           python3 - <<'PY'
           import json,pathlib
-          root=pathlib.Path('diagnostics'); body=root/'base_body_anim'
-          for p in root.rglob('*'):
-           if p.is_file(): print(f'::notice::SAVED FILE {p} bytes={p.stat().st_size}')
-          for f in ('original-check.log','dequantize-check.log','dequantize-compare.log','blender.log','validator.log','status.txt','preservation.log','godot-import.log','godot-load.log'):
-           p=body/f
+          body=pathlib.Path('diagnostics/base_body_anim')
+          print('::notice::SAVED BODY FILES '+', '.join(p.name for p in body.glob('*')))
+          for name in ('dequantize-compare.log','blender.log'):
+           p=body/name
            if p.exists():
-            lines=p.read_text(errors='replace').splitlines()
-            for line in lines[-20:]:
-             line=line.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
-             print(f'::notice::{f}: {line[:800]}')
+            content=p.read_text(errors='replace').splitlines()
+            print('::notice::'+name+' last lines: '+ ' | '.join(content[-8:])[-3500:].replace('%','%25'))
           p=body/'blender-report.json'
           if p.exists():
            b=json.loads(p.read_text()); print('::notice::Blender report completed='+str(b.get('completed'))+' error='+str(b.get('error')))
            for stage in ('before','after'):
             if stage in b:
              m=b[stage]; print(f"::notice::{stage}: meshes={m['meshes']} vertices={m['vertices']} materials={len(m['materials'])} bones={m['bones']} actions={m['action_count']} morphs={m['morph_count']}")
-          PY
-      - name: Read original run log without repeating test
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          gh run view 50660003331 --log > run.log
-          python3 - <<'PY'
-          from pathlib import Path
-          for line in Path('run.log').read_text(errors='replace').splitlines():
-           if 'Test body first' in line:
-            print('::notice::'+line[-1400:].replace('%','%25'))
           PY
