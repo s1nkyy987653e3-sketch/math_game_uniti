@@ -8,3 +8,7 @@
 Голос Kutie Kim не используется: аудиофайлы и разрешение на публичное распространение не предоставлены.
 
 Пользователь предоставил два изображения как референсы только для общего дизайна и цветов одежды. Сами изображения, элементы интерфейса, лицо и узнаваемая внешность на них в проект не включены; геометрия и цвета одежды созданы для игры программно.
+
+## Изолированная проверка кандидата CharacterCreator
+
+Во временном каталоге GitHub Actions для проверки импорта используются файлы `base_body_anim.glb`, `hair_long01.glb`, `clothing_jacket.glb`, `clothing_skirt.glb`, `clothing_bra.glb`, `clothing_panties.glb` и `clothing_shoes.glb` из [CharacterCreator, коммит e41b9b4368fe923ea2d83e4e635b898ce233d815](https://github.com/kblood/CharacterCreator/tree/e41b9b4368fe923ea2d83e4e635b898ce233d815/output), автор Kasper Olesen и участники MakeHuman. Автор проекта указывает для этих сгенерированных GLB и входящих анимаций **CC0 1.0**: [точные условия по файлам](https://github.com/kblood/CharacterCreator/blob/e41b9b4368fe923ea2d83e4e635b898ce233d815/LICENSE-NOTES.md#generated-files-owner-decision-2026-10-03). Код генератора имеет отдельную лицензию GPL-3.0-or-later и в проект не включён. Файлы загружаются только для диагностики, не изменены, не включены в игру и не заменяют действующую модель.

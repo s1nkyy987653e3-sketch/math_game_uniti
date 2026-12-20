@@ -1,0 +1,71 @@
+name: Isolated CharacterCreator import probe
+
+on:
+  push:
+    branches:
+      - arena/c3c19865-math-game-uniti
+    paths:
+      - .github/workflows/charactercreator-probe.yml
+      - probes/charactercreator/**
+      - ATTRIBUTION.md
+
+permissions:
+  contents: read
+
+jobs:
+  import-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified official Godot 4.8-stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --show-error --output godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          echo 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  godot.zip' | sha256sum --check --strict
+          unzip -q godot.zip -d godot-editor
+          chmod +x godot-editor/Godot_v4.8-stable_linux.x86_64
+          ./godot-editor/Godot_v4.8-stable_linux.x86_64 --headless --version
+      - name: Fetch exact CC0 candidate files into an isolated temporary project
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/charactercreator-probe"
+          mkdir -p "$work/assets"
+          printf 'config_version=5\n[application]\nconfig/name="Isolated import probe"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$work/project.godot"
+          cp probes/charactercreator/inspect.gd "$work/inspect.gd"
+          while read -r name blob; do
+            curl --fail --location --show-error --silent "https://api.github.com/repos/kblood/CharacterCreator/git/blobs/$blob" |
+              python3 -c 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["content"]))' > "$work/assets/$name.glb"
+            actual=$(git hash-object "$work/assets/$name.glb")
+            test "$actual" = "$blob"
+            echo "Fetched and verified $name $actual"
+          done <<'BLOBS'
+          base_body_anim bdbdab04eb85903e46c56ff56c7a1ea0cbe9c78b
+          hair_long01 3a898bb098bd81ff45b24422890a47320a5d922d
+          clothing_jacket 6f1d075b1c041a67e15af98395769e0c5fa915b9
+          clothing_skirt 66dfcda7c74f9e9e5ea910376815a92ce73981e7
+          clothing_bra 54a6a68818b1e73866ae8618547f35b59a49d6c8
+          clothing_panties c91323a436eb3cf9d570a700f4b3367f38df2b60
+          clothing_shoes aab06a01a235242c7e8aac4fda83278c6e0b42f4
+          BLOBS
+      - name: Import and inspect candidate in Godot 4.8
+        shell: bash
+        run: |
+          set -uo pipefail
+          work="$RUNNER_TEMP/charactercreator-probe"
+          godot="$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64"
+          "$godot" --headless --path "$work" --editor --import 2>&1 | tee "$RUNNER_TEMP/charactercreator-import.log"
+          import_rc=${PIPESTATUS[0]}
+          echo "Editor import exit code: $import_rc"
+          "$godot" --headless --path "$work" --script res://inspect.gd 2>&1 | tee "$RUNNER_TEMP/charactercreator-inspect.log"
+          inspect_rc=${PIPESTATUS[0]}
+          echo "Inspector exit code: $inspect_rc"
+          while IFS= read -r line; do echo "::notice::$line"; done < <(grep -E '^PROBE|^ERROR: glTF: Can.t import' "$RUNNER_TEMP/charactercreator-inspect.log" || true)
+          if grep -qE 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/charactercreator-import.log"; then
+            echo '::error::Godot editor reported import errors; see notices and run logs.'
+            exit 1
+          fi
+          test "$import_rc" -eq 0 && test "$inspect_rc" -eq 0
