@@ -1,4 +1,4 @@
-name: Isolated CharacterCreator import probe
+name: Isolated CharacterCreator dequantization probe
 
 on:
   push:
@@ -13,12 +13,12 @@ permissions:
   contents: read
 
 jobs:
-  import-probe:
+  conversion-probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Download verified official Godot 4.8-stable
+      - name: Download verified Godot 4.8-stable
         shell: bash
         run: |
           set -euo pipefail
@@ -28,20 +28,16 @@ jobs:
           unzip -q godot.zip -d godot-editor
           chmod +x godot-editor/Godot_v4.8-stable_linux.x86_64
           ./godot-editor/Godot_v4.8-stable_linux.x86_64 --headless --version
-      - name: Fetch exact CC0 candidate files into an isolated temporary project
+      - name: Download pinned CC0 assets and verify SHA-256
         shell: bash
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/charactercreator-probe"
-          mkdir -p "$work/assets"
-          printf 'config_version=5\n[application]\nconfig/name="Isolated import probe"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$work/project.godot"
-          cp probes/charactercreator/inspect.gd "$work/inspect.gd"
+          work="$RUNNER_TEMP/charactercreator-convert"
+          mkdir -p "$work/original" "$work/project/assets" "$work/logs"
           while read -r name blob; do
             curl --fail --location --show-error --silent "https://api.github.com/repos/kblood/CharacterCreator/git/blobs/$blob" |
-              python3 -c 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["content"]))' > "$work/assets/$name.glb"
-            actual=$(git hash-object "$work/assets/$name.glb")
-            test "$actual" = "$blob"
-            echo "Fetched and verified $name $actual"
+              python3 -c 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["content"]))' > "$work/original/$name.glb"
+            test "$(git hash-object "$work/original/$name.glb")" = "$blob"
           done <<'BLOBS'
           base_body_anim bdbdab04eb85903e46c56ff56c7a1ea0cbe9c78b
           hair_long01 3a898bb098bd81ff45b24422890a47320a5d922d
@@ -51,23 +47,65 @@ jobs:
           clothing_panties c91323a436eb3cf9d570a700f4b3367f38df2b60
           clothing_shoes aab06a01a235242c7e8aac4fda83278c6e0b42f4
           BLOBS
-      - name: Import and inspect candidate in Godot 4.8
+          cp probes/charactercreator/sha256.txt "$work/original/expected.sha256"
+          (cd "$work/original" && sha256sum -c expected.sha256) | tee "$work/logs/source-hashes.log"
+          while read -r digest name; do echo "::notice::SOURCE $name SHA256 $digest"; done < "$work/original/expected.sha256"
+      - name: Install pinned glTF Transform and dequantize copies
         shell: bash
         run: |
-          set +e
+          set -euo pipefail
+          work="$RUNNER_TEMP/charactercreator-convert"
+          npm install --prefix "$RUNNER_TEMP/gltf-tools" --no-save --no-package-lock @gltf-transform/cli@4.5.1 2>&1 | tee "$work/logs/npm.log"
+          cli="$RUNNER_TEMP/gltf-tools/node_modules/.bin/gltf-transform"
+          "$cli" --version | tee "$work/logs/version.log"
+          "$cli" help dequantize | tee "$work/logs/help.log"
+          export NODE_OPTIONS=--max-old-space-size=4096
+          for input in "$work"/original/*.glb; do
+            name=$(basename "$input")
+            echo "Converting $name"
+            if ! "$cli" dequantize "$input" "$work/project/assets/$name" > "$work/logs/$name.convert.log" 2>&1; then
+              cat "$work/logs/$name.convert.log"
+              while IFS= read -r line; do echo "::error::$line"; done < "$work/logs/$name.convert.log"
+              exit 1
+            fi
+            python3 probes/charactercreator/verify_glb.py "$input" "$work/project/assets/$name" 2>&1 | tee "$work/logs/$name.compare.log" || {
+              while IFS= read -r line; do echo "::error::$line"; done < "$work/logs/$name.compare.log"
+              exit 1
+            }
+            echo "::notice::$(cat "$work/logs/$name.compare.log")"
+            echo "::notice::CONVERTED $(sha256sum "$work/project/assets/$name" | awk '{print $1}') $name"
+          done
+          sha256sum "$work"/project/assets/*.glb > "$work/logs/converted-hashes.log"
+      - name: Import all GLBs and check loaded scenes and rigs
+        shell: bash
+        run: |
           set -uo pipefail
-          work="$RUNNER_TEMP/charactercreator-probe"
+          work="$RUNNER_TEMP/charactercreator-convert"
           godot="$RUNNER_TEMP/godot-editor/Godot_v4.8-stable_linux.x86_64"
-          "$godot" --headless --path "$work" --editor --import 2>&1 | tee "$RUNNER_TEMP/charactercreator-import.log"
-          import_rc=${PIPESTATUS[0]}
-          echo "Editor import exit code: $import_rc"
-          "$godot" --headless --path "$work" --script res://inspect.gd 2>&1 | tee "$RUNNER_TEMP/charactercreator-inspect.log"
-          inspect_rc=${PIPESTATUS[0]}
-          echo "Inspector exit code: $inspect_rc"
-          echo "::notice::Editor import exit code: $import_rc; inspector exit code: $inspect_rc"
-          while IFS= read -r line; do echo "::notice::$line"; done < <(grep -E '^PROBE|^SCRIPT ERROR|^ERROR:|^   at:' "$RUNNER_TEMP/charactercreator-inspect.log" | head -80 || true)
-          if grep -qE 'SCRIPT ERROR|^ERROR:' "$RUNNER_TEMP/charactercreator-import.log"; then
-            echo '::error::Godot editor reported import errors; see notices and run logs.'
+          printf 'config_version=5\n[application]\nconfig/name="CharacterCreator conversion test"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$work/project/project.godot"
+          cp probes/charactercreator/check_imports.gd "$work/project/check_imports.gd"
+          set +e
+          "$godot" --headless --path "$work/project" --editor --import > "$work/logs/import.log" 2>&1
+          import_rc=$?
+          cat "$work/logs/import.log"
+          if [ "$import_rc" -ne 0 ] || grep -qE 'SCRIPT ERROR|^ERROR:' "$work/logs/import.log"; then
+            grep -E 'SCRIPT ERROR|^ERROR:|^   at:' "$work/logs/import.log" | head -50 | while IFS= read -r line; do echo "::error::$line"; done
+            echo "::error::Editor import failed or emitted errors (exit $import_rc)."
             exit 1
           fi
-          test "$import_rc" -eq 0 && test "$inspect_rc" -eq 0
+          "$godot" --headless --path "$work/project" --script res://check_imports.gd > "$work/logs/runtime.log" 2>&1
+          runtime_rc=$?
+          cat "$work/logs/runtime.log"
+          grep -E '^CCPROBE|^SCRIPT ERROR|^ERROR:' "$work/logs/runtime.log" | head -80 | while IFS= read -r line; do echo "::notice::$line"; done
+          if [ "$runtime_rc" -ne 0 ] || grep -qE 'SCRIPT ERROR|^ERROR:' "$work/logs/runtime.log"; then
+            echo "::error::Resource or skeleton check failed (exit $runtime_rc)."
+            exit 1
+          fi
+      - name: Save complete diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: charactercreator-conversion-logs
+          path: ${{ runner.temp }}/charactercreator-convert/logs/
+          if-no-files-found: warn
+          retention-days: 7
