@@ -40,3 +40,16 @@ jobs:
             if stage in b:
              m=b[stage]; print(f"::notice::{stage}: meshes={m['meshes']} vertices={m['vertices']} materials={len(m['materials'])} bones={m['bones']} actions={m['action_count']} morphs={m['morph_count']}")
           PY
+      - name: Read original run log without repeating test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          gh run view 50659694767 --log > run.log
+          python3 - <<'PY'
+          from pathlib import Path
+          for line in Path('run.log').read_text(errors='replace').splitlines():
+           if 'Test body first' in line:
+            print('::notice::'+line[-1400:].replace('%','%25'))
+          PY
