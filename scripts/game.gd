@@ -18,15 +18,19 @@ var teacher_clock := 0.0
 var move_speed := 4.5
 var sound_player: AudioStreamPlayer
 var music_level := 0.5
+var sound_bank := {}
+var ambient_player: AudioStreamPlayer
+var school_light: DirectionalLight3D
+var footstep_time := 0.0
 
 func _ready() -> void:
+ _build_world()
+ _build_ui()
+ _make_sound()
  if "--smoke-test" in OS.get_cmdline_user_args():
   print("GALAKTIKA_SMOKE_OK")
   get_tree().quit(0)
   return
- _build_world()
- _build_ui()
- _make_sound()
  _show_menu()
 
 func _make_material(color: Color) -> StandardMaterial3D:
@@ -65,6 +69,7 @@ func _build_world() -> void:
  env.environment = environment
  add_child(env)
  var light := DirectionalLight3D.new()
+ school_light = light
  light.rotation_degrees = Vector3(-58, 25, 0)
  light.light_energy = 0.7
  light.shadow_enabled = false
@@ -169,7 +174,12 @@ func _build_ui() -> void:
  volume.custom_minimum_size = Vector2(300,30)
  column.add_child(_label("Громкость звуков",16))
  column.add_child(volume)
- volume.value_changed.connect(func(v): music_level = v)
+ volume.value_changed.connect(func(v):
+  music_level = v
+  if ambient_player != null: ambient_player.volume_db = linear_to_db(maxf(0.001,v)) - 24.0
+ )
+ _button("Графика: низкая (без теней)",column,func(): school_light.shadow_enabled = false)
+ _button("Графика: тени включены",column,func(): school_light.shadow_enabled = true)
  _button("Разрешение 1280 × 720",column,func(): DisplayServer.window_set_size(Vector2i(1280,720)))
  _button("Разрешение 960 × 540",column,func(): DisplayServer.window_set_size(Vector2i(960,540)))
  _button("Выход",column,func(): get_tree().quit())
@@ -202,21 +212,47 @@ func _build_ui() -> void:
  exam_panel.hide()
  end_panel.hide()
 
-func _make_sound() -> void:
- sound_player = AudioStreamPlayer.new()
- add_child(sound_player)
+func _tone(frequency: float, duration: float, texture: String, looping := false) -> AudioStreamWAV:
  var wave := AudioStreamWAV.new()
  wave.format = AudioStreamWAV.FORMAT_16_BITS
  wave.mix_rate = 22050
+ var frames := int(22050.0 * duration)
  var data := PackedByteArray()
- data.resize(2205 * 2)
- for i in range(2205):
-  var value := int(sin(TAU * 660.0 * i / 22050.0) * 8000.0 * (1.0-float(i)/2205.0))
-  data.encode_s16(i*2,value)
+ data.resize(frames * 2)
+ for i in range(frames):
+  var t := float(i) / 22050.0
+  var envelope := 1.0 if looping else maxf(0.0,1.0-t/duration)
+  var sample := sin(TAU * frequency * t)
+  if texture == "noise": sample = sin(i*12.9898) * sin(i*78.233)
+  if texture == "bell": sample = (sample + 0.4*sin(TAU*frequency*2.01*t)) / 1.4
+  data.encode_s16(i*2,int(sample * 6500.0 * envelope))
  wave.data = data
- sound_player.stream = wave
+ if looping:
+  wave.loop_mode = AudioStreamWAV.LOOP_FORWARD
+  wave.loop_begin = 0
+  wave.loop_end = frames
+ return wave
 
-func _beep() -> void:
+func _make_sound() -> void:
+ sound_player = AudioStreamPlayer.new()
+ add_child(sound_player)
+ sound_bank = {
+  "bell": _tone(660.0,0.8,"bell"),
+  "paper": _tone(250.0,0.12,"noise"),
+  "phone": _tone(900.0,0.15,"bell"),
+  "neighbor": _tone(400.0,0.1,"tone"),
+  "signal": _tone(520.0,0.1,"tone"),
+  "exit": _tone(300.0,0.15,"tone"),
+  "step": _tone(120.0,0.08,"noise")
+ }
+ ambient_player = AudioStreamPlayer.new()
+ ambient_player.stream = _tone(60.0,1.0,"tone",true)
+ ambient_player.volume_db = linear_to_db(music_level) - 24.0
+ add_child(ambient_player)
+ ambient_player.play()
+
+func _beep(kind := "bell") -> void:
+ sound_player.stream = sound_bank.get(kind,sound_bank["bell"])
  sound_player.volume_db = linear_to_db(maxf(0.001,music_level))
  sound_player.play()
 
@@ -249,7 +285,8 @@ func _start_exam() -> void:
  end_panel.hide()
  exam_panel.hide()
  Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
- hint.text = "Подойдите к парте в классе и нажмите E."
+ hint.text = "Откройте задания в классе клавишей E."
+ _beep("bell")
 
 func _resume() -> void:
  if playing:
@@ -266,7 +303,10 @@ func _teacher_sees() -> bool:
  var diff := player.global_position - teacher.global_position
  if diff.length() > 8.0: return false
  var facing := -teacher.global_transform.basis.z
- return facing.normalized().dot(diff.normalized()) > 0.25
+ if facing.normalized().dot(diff.normalized()) <= 0.25: return false
+ var query := PhysicsRayQueryParameters3D.create(teacher.global_position+Vector3(0,1.7,0),player.global_position+Vector3(0,1.5,0))
+ query.exclude = [player.get_rid()]
+ return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 func _physics_process(delta: float) -> void:
  if not playing or menu.visible or end_panel.visible: return
@@ -284,6 +324,10 @@ func _physics_process(delta: float) -> void:
  player.velocity.z = dir.z * move_speed
  player.velocity.y = -8.0
  player.move_and_slide()
+ footstep_time -= delta
+ if dir.length() > 0.1 and footstep_time <= 0.0:
+  _beep("step")
+  footstep_time = 0.5
  var zone_name: String = {"class":"класс","corridor":"коридор","stairs":"лестница"}[_zone()]
  hud.text = "Пробник %d/5 | Задание %d/6 | Время %d:%02d | Подозрение %d%% | %s | Учитель: %s" % [rules.exam+1,mini(rules.question+1,6),int(rules.time_left)/60,int(rules.time_left)%60,int(rules.suspicion),zone_name,"смотрит" if _teacher_sees() else "не смотрит"]
  if rules.time_left <= 0:
@@ -309,7 +353,7 @@ func _unhandled_input(event: InputEvent) -> void:
   var methods := {KEY_1:"paper",KEY_2:"phone",KEY_3:"neighbor",KEY_4:"signal",KEY_5:"exit"}
   if methods.has(event.keycode):
    hint.text = rules.cheat(methods[event.keycode],_zone(),_teacher_sees())
-   _beep()
+   _beep(methods[event.keycode])
 
 func _open_exam() -> void:
  if rules.question >= 6: return
@@ -342,6 +386,7 @@ func _close_exam() -> void:
  Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _finish() -> void:
+ _beep("bell")
  playing = false
  exam_panel.hide()
  var score: int = rules.score()

@@ -78,6 +78,8 @@ jobs:
           zip -r "$RUNNER_TEMP/Galaktika-windows-x86_64.zip" .
           sha256sum "$RUNNER_TEMP/Galaktika-windows-x86_64.zip"
           wc -c "$RUNNER_TEMP/Galaktika-windows-x86_64.zip"
+          echo "::notice title=Package SHA-256::$(sha256sum "$RUNNER_TEMP/Galaktika-windows-x86_64.zip")"
+          echo "::notice title=Package bytes::$(wc -c < "$RUNNER_TEMP/Galaktika-windows-x86_64.zip")"
       - name: Upload diagnostic Windows package
         uses: actions/upload-artifact@v4
         with:
