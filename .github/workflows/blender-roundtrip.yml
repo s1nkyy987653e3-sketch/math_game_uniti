@@ -44,10 +44,14 @@ jobs:
           chmod +x "$work/godot/Godot_v4.8-stable_linux.x86_64"
           "$work/godot/Godot_v4.8-stable_linux.x86_64" --headless --version | tee "$work/logs/godot-version.txt"
       - name: Test body first, stop on failure
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           bash probes/blender-roundtrip/run-one.sh base_body_anim bdbdab04eb85903e46c56ff56c7a1ea0cbe9c78b 0eb271d4adea12b7f6bb1d4d8f7398db702f9449479be559ab9f019b5ab30b0f 62ba50e776d53d69e20fc63efd30a6b77b9002f379dc73ab7686b3a5b9f2b8c1
       - name: Test remaining files only after body success
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail

@@ -5,7 +5,7 @@ work="$RUNNER_TEMP/blender-roundtrip"; log="$work/logs/$name"; mkdir -p "$log" "
 files="$work/files/$name"; project="$work/projects/$name"; scripts="$GITHUB_WORKSPACE/probes"
 announce_failure() { echo "::error::$name round-trip stopped; see diagnostic logs for the failing command."; }
 trap announce_failure ERR
-curl --fail --location --show-error --silent "https://api.github.com/repos/kblood/CharacterCreator/git/blobs/$blob" | python3 -c 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["content"]))' > "$files/original.glb"
+curl --fail --location --show-error --silent --header "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/kblood/CharacterCreator/git/blobs/$blob" | python3 -c 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["content"]))' > "$files/original.glb"
 test "$(git hash-object "$files/original.glb")" = "$blob"
 echo "$source_sha  $files/original.glb" | sha256sum --check --strict | tee "$log/original-check.log"
 "$RUNNER_TEMP/roundtrip-tools/node_modules/.bin/gltf-transform" dequantize "$files/original.glb" "$files/dequantized.glb" > "$log/dequantize.log" 2>&1
