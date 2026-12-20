@@ -1,0 +1,38 @@
+name: Read existing Blender diagnostic artifact
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  read-artifact:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Retrieve existing diagnostic logs, without rerunning test
+        uses: actions/download-artifact@v4
+        with:
+          name: blender-roundtrip-diagnostics
+          path: diagnostics
+          github-token: ${{ github.token }}
+          run-id: 50659694767
+      - name: Summarize saved diagnostic files
+        shell: bash
+        run: |
+          find diagnostics -type f -printf '%P\n'
+          python3 - <<'PY'
+          import json,pathlib
+          root=pathlib.Path('diagnostics'); body=root/'base_body_anim'
+          for f in ('original-check.log','dequantize-check.log','dequantize-compare.log','blender.log','validator.log','status.txt','preservation.log','godot-import.log','godot-load.log'):
+           p=body/f
+           if p.exists():
+            lines=p.read_text(errors='replace').splitlines()
+            for line in lines[-20:]:
+             line=line.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+             print(f'::notice::{f}: {line[:800]}')
+          p=body/'blender-report.json'
+          if p.exists():
+           b=json.loads(p.read_text()); print('::notice::Blender report completed='+str(b.get('completed'))+' error='+str(b.get('error')))
+           for stage in ('before','after'):
+            if stage in b:
+             m=b[stage]; print(f"::notice::{stage}: meshes={m['meshes']} vertices={m['vertices']} materials={len(m['materials'])} bones={m['bones']} actions={m['action_count']} morphs={m['morph_count']}")
+          PY
